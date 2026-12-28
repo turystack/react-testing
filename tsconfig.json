@@ -1,0 +1,42 @@
+{
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"extends": "@turystack/config/tsconfig.base.json",
+	"compilerOptions": {
+		"lib": [
+			"ES2022",
+			"DOM",
+			"DOM.Iterable"
+		],
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"noEmit": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"paths": {
+			"react": [
+				"./node_modules/@types/react/index.d.ts"
+			],
+			"react/*": [
+				"./node_modules/@types/react/*"
+			],
+			"use-intl": [
+				"./node_modules/use-intl"
+			],
+			"use-intl/*": [
+				"./node_modules/use-intl/*"
+			]
+		},
+		"skipLibCheck": false,
+		"target": "ES2022",
+		"types": [],
+		"verbatimModuleSyntax": true
+	},
+	"include": [
+		"unit/*.d.ts",
+		"tests/**/*.ts"
+	],
+	"exclude": [
+		"tests/e2e.test.ts",
+		"tests/global-setup.test.ts"
+	]
+}

@@ -1,0 +1,20 @@
+{
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"lib": [
+			"ES2024",
+			"ESNext.Disposable",
+			"DOM"
+		],
+		"types": [
+			"node"
+		]
+	},
+	"exclude": [],
+	"include": [
+		"e2e/*.d.ts",
+		"tests/e2e.test.ts",
+		"tests/global-setup.test.ts"
+	]
+}

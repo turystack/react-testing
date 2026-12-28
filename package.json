@@ -1,0 +1,125 @@
+{
+	"license": "MIT",
+	"name": "@turystack/react-testing",
+	"description": "Test harness for turystack web apps: screens in Vitest under the app's providers, and the E2E suite in Playwright against the test audience of @turystack/nestjs-testing, on the local target and on a stage.",
+	"private": false,
+	"version": "1.0.0",
+	"packageManager": "pnpm@10.12.3",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": {
+			"types": "./unit/index.d.ts",
+			"default": "./unit/index.js"
+		},
+		"./e2e": {
+			"types": "./e2e/index.d.ts",
+			"default": "./e2e/index.js"
+		},
+		"./e2e/config": {
+			"types": "./e2e/config.d.ts",
+			"default": "./e2e/config.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"engines": {
+		"node": ">=20"
+	},
+	"files": [
+		"e2e",
+		"unit"
+	],
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/turystack/react-testing.git"
+	},
+	"scripts": {
+		"check": "biome check ./tests",
+		"check:types": "tsc -p tsconfig.json && tsc -p tsconfig.e2e.json",
+		"test": "vitest run",
+		"test:cov": "vitest run --coverage"
+	},
+	"peerDependencies": {
+		"@playwright/test": "^1.65.0",
+		"@tanstack/react-query": "^5.0.0",
+		"@tanstack/react-router": "^1.0.0",
+		"@testing-library/react": ">=16",
+		"@turystack/react-hooks": "^1.3.0",
+		"@turystack/react-i18n": "^1.2.0",
+		"@turystack/react-ui": "^1.0.0",
+		"axios": "^1.0.0",
+		"react": ">=19",
+		"use-intl": "^4.0.0"
+	},
+	"peerDependenciesMeta": {
+		"@playwright/test": {
+			"optional": true
+		},
+		"@tanstack/react-query": {
+			"optional": true
+		},
+		"@tanstack/react-router": {
+			"optional": true
+		},
+		"@testing-library/react": {
+			"optional": true
+		},
+		"@turystack/react-hooks": {
+			"optional": true
+		},
+		"@turystack/react-i18n": {
+			"optional": true
+		},
+		"@turystack/react-ui": {
+			"optional": true
+		},
+		"axios": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		},
+		"use-intl": {
+			"optional": true
+		}
+	},
+	"dependencies": {
+		"@turystack/testing-client": "^1.0.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.5.4",
+		"@playwright/test": "1.65.0",
+		"@tanstack/react-query": "^5.101.4",
+		"@tanstack/react-router": "^1.170.18",
+		"@testing-library/dom": "^10.4.1",
+		"@testing-library/react": "^16.3.2",
+		"@turystack/config": "^1.2.0",
+		"@turystack/frontend-config": "^1.8.0",
+		"@turystack/react-hooks": "^1.3.0",
+		"@turystack/react-i18n": "^1.2.0",
+		"@turystack/react-ui": "^1.0.0",
+		"@types/node": "^24.0.0",
+		"@types/react": "^19.2.17",
+		"@types/react-dom": "^19.2.3",
+		"@vitest/coverage-v8": "^4.1.10",
+		"axios": "^1.21.0",
+		"jsdom": "^29.1.1",
+		"react": "^19.2.7",
+		"react-dom": "^19.2.7",
+		"typescript": "^7.0.2",
+		"use-intl": "^4.14.9",
+		"vitest": "^4.1.10"
+	},
+	"turystack": {
+		"catalog": {
+			"level": "always",
+			"area": "Tests",
+			"purpose": "Tests of a screen, and end to end on the web",
+			"useWhen": "Every web app",
+			"instead": "A package with no screen",
+			"requires": "Playwright for the end to end"
+		}
+	}
+}
