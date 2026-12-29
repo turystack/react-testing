@@ -56,11 +56,6 @@ export type PlaywrightE2eConfigOptions = {
 		}
 		sites: Record<string, string>
 	}
-	/**
-	 * `METHOD /path/{param}`: the only writes the browser may send to the API
-	 * in `prd`, each reversible inside the run's own tenant (signing in).
-	 */
-	productionWriteRoutes: readonly string[]
 	/** The app's folder, or the config's `import.meta.url`. */
 	root: string
 }
@@ -90,6 +85,5 @@ export declare function playwrightE2eConfig(
 	unknown,
 	{
 		app: string
-		productionWriteRoutes: string[]
 	}
 >

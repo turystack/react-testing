@@ -19,6 +19,7 @@ import {
 } from '../e2e/config.js'
 import {
 	apiRequestHandler,
+	escapedWriteListener,
 	isApiRequest,
 	runIf,
 	test as stageTest,
@@ -30,10 +31,6 @@ import FlakyTestReporter from '../e2e/flaky-test-reporter.js'
 import { RUN_ID_VARIABLE, readSiteConfig } from '../e2e/global-setup.js'
 import { LOCAL_TARGET_VARIABLE, readLocalTarget } from '../e2e/local-target.js'
 import { signInOperator } from '../e2e/operators.js'
-import {
-	assertWithinProductionEdge,
-	ProductionEdgeRefusal,
-} from '../e2e/production-edge.js'
 
 type Fixture = (
 	dependencies: Record<string, unknown>,
@@ -150,64 +147,6 @@ describe('readStageTarget', () => {
 	})
 })
 
-describe('assertWithinProductionEdge', () => {
-	const routes = [
-		'POST /api/v1/auth/sign-in',
-	]
-
-	it('lets every write through outside prd', () => {
-		expect(() =>
-			assertWithinProductionEdge(
-				{
-					stage: 'stg',
-				},
-				{
-					method: 'PATCH',
-					path: 'https://api.acme.com/api/v1/console/profile',
-				},
-				routes,
-			),
-		).not.toThrow()
-	})
-
-	it('in prd, passes reads and the listed writes, and refuses any other write', () => {
-		const prd = {
-			stage: 'prd' as const,
-		}
-
-		expect(() =>
-			assertWithinProductionEdge(
-				prd,
-				{
-					method: 'GET',
-					path: 'https://api.acme.com/api/v1/console/profile',
-				},
-				routes,
-			),
-		).not.toThrow()
-		expect(() =>
-			assertWithinProductionEdge(
-				prd,
-				{
-					method: 'post',
-					path: 'https://api.acme.com/api/v1/auth/sign-in?x=1',
-				},
-				routes,
-			),
-		).not.toThrow()
-		expect(() =>
-			assertWithinProductionEdge(
-				prd,
-				{
-					method: 'PATCH',
-					path: 'https://api.acme.com/api/v1/console/profile',
-				},
-				routes,
-			),
-		).toThrow(ProductionEdgeRefusal)
-	})
-})
-
 const OPTIONS = {
 	app: 'console',
 	locale: 'en-US',
@@ -221,9 +160,6 @@ const OPTIONS = {
 			console: '.',
 		},
 	},
-	productionWriteRoutes: [
-		'POST /api/v1/auth/sign-in',
-	],
 	root: '/repository/apps/console',
 }
 
@@ -462,12 +398,12 @@ describe('playwrightE2eConfig', () => {
 			...OPTIONS,
 			app: 'auth',
 			locale: 'pt-BR',
-			productionWriteRoutes: [],
 			root: 'file:///repository/apps/auth/playwright.config.ts',
 		})
 
 		expect(config.use?.channel).toBeUndefined()
 		expect(config.use?.video).toBe('retain-on-failure')
+		expect(config.use?.serviceWorkers).toBe('block')
 		expect(config.use?.baseURL).toBe('https://auth.dev.acme.com')
 		expect(config.testDir).toBe('/repository/apps/auth/e2e')
 	})
@@ -490,7 +426,6 @@ describe('playwrightE2eConfig', () => {
 			environmentFiles: [
 				'.env',
 			],
-			productionWriteRoutes: [],
 			root: directory,
 		})
 
@@ -691,6 +626,34 @@ describe('signInOperator', () => {
 	})
 })
 
+/** An answer the page got; `mocked`, it came from the test and no API. */
+function responseOf(
+	method: string,
+	url: string,
+	runId?: string,
+	mocked = false,
+) {
+	return {
+		headers: () =>
+			runId
+				? {
+						'x-test-run-id': runId,
+					}
+				: {},
+		request: () => ({
+			method: () => method,
+		}),
+		serverAddr: async () =>
+			mocked
+				? null
+				: {
+						ipAddress: '192.0.2.1',
+						port: 443,
+					},
+		url: () => url,
+	}
+}
+
 describe('the API requests of a page', () => {
 	function routeOf(method: string, url: string) {
 		return {
@@ -700,6 +663,7 @@ describe('the API requests of a page', () => {
 				headers: () => ({
 					accept: 'application/json',
 				}),
+				isNavigationRequest: () => false,
 				method: () => method,
 				url: () => url,
 			}),
@@ -729,15 +693,12 @@ describe('the API requests of a page', () => {
 	})
 
 	it('name the run and carry the stage key, beside what the page sent', async () => {
-		const refusals: Error[] = []
 		const route = routeOf(
 			'POST',
 			'https://api.dev.acme.com/api/v1/auth/sign-up',
 		)
 
 		await apiRequestHandler({
-			productionWriteRoutes: [],
-			refusals,
 			run,
 			stage: readStageTarget(ENVIRONMENT),
 		})(route as never)
@@ -750,7 +711,65 @@ describe('the API requests of a page', () => {
 			},
 		})
 		expect(route.abort).not.toHaveBeenCalled()
-		expect(refusals).toEqual([])
+	})
+
+	it('leaves a redirect of a navigation to the browser, so whoever it points to never gets the key', async () => {
+		const answered = {
+			status: 302,
+		}
+		const route = {
+			fallback: vi.fn(async () => undefined),
+			fetch: vi.fn(async () => answered),
+			fulfill: vi.fn(async () => undefined),
+			request: () => ({
+				headers: () => ({}),
+				isNavigationRequest: () => true,
+			}),
+		}
+
+		await apiRequestHandler({
+			run,
+			stage: readStageTarget(ENVIRONMENT),
+		})(route as never)
+
+		expect(route.fetch).toHaveBeenCalledWith({
+			headers: {
+				'x-api-key': 'key',
+				'x-test-run-id': run.runId,
+			},
+			maxRedirects: 0,
+		})
+		expect(route.fulfill).toHaveBeenCalledWith({
+			response: answered,
+		})
+		expect(route.fallback).not.toHaveBeenCalled()
+	})
+
+	it('finds the write that reached the API outside the run, and nothing else', async () => {
+		const escaped: Promise<string | undefined>[] = []
+		const listen = escapedWriteListener({
+			escaped,
+			run,
+			stage: readStageTarget(ENVIRONMENT),
+		})
+		const api = 'https://api.dev.acme.com/api/v1/orders'
+
+		for (const response of [
+			responseOf('POST', api, run.runId),
+			responseOf('GET', api),
+			responseOf('OPTIONS', api),
+			responseOf('POST', 'https://console.dev.acme.com/x'),
+			responseOf('POST', api, undefined, true),
+			responseOf('DELETE', `${api}/o1?force=1`),
+			responseOf('PATCH', api, 'e2e-another'),
+		]) {
+			listen(response as never)
+		}
+
+		expect((await Promise.all(escaped)).filter(Boolean)).toEqual([
+			'DELETE /api/v1/orders/o1',
+			'PATCH /api/v1/orders',
+		])
 	})
 
 	it('sends the client address of the test to the API when it has one', async () => {
@@ -759,8 +778,6 @@ describe('the API requests of a page', () => {
 
 		await apiRequestHandler({
 			clientIp,
-			productionWriteRoutes: [],
-			refusals: [],
 			run,
 			stage: readStageTarget(ENVIRONMENT),
 		})(route as never)
@@ -770,40 +787,6 @@ describe('the API requests of a page', () => {
 		expect(route.fallback).toHaveBeenCalledWith({
 			headers: expect.objectContaining({
 				[TEST_CLIENT_IP_HEADER]: clientIp,
-			}),
-		})
-	})
-
-	it('in prd, stop a write outside the edge before it leaves — no header added — and let the edge through with them', async () => {
-		const refusals: Error[] = []
-		const handler = apiRequestHandler({
-			productionWriteRoutes: [
-				'POST /api/v1/auth/sign-in',
-			],
-			refusals,
-			run,
-			stage: readStageTarget({
-				...ENVIRONMENT,
-				STAGE: 'prd',
-			}),
-		})
-		const outside = routeOf(
-			'POST',
-			'https://api.dev.acme.com/api/v1/console/roles',
-		)
-		const edge = routeOf('POST', 'https://api.dev.acme.com/api/v1/auth/sign-in')
-
-		await handler(outside as never)
-		await handler(edge as never)
-
-		expect(outside.abort).toHaveBeenCalledWith('blockedbyclient')
-		expect(outside.fallback).not.toHaveBeenCalled()
-		expect(refusals).toEqual([
-			expect.any(ProductionEdgeRefusal),
-		])
-		expect(edge.fallback).toHaveBeenCalledWith({
-			headers: expect.objectContaining({
-				'x-test-run-id': 'e2e-202611231200-1a2b3c4d',
 			}),
 		})
 	})
@@ -820,8 +803,18 @@ describe('the fixtures of a stage test', () => {
 			matches: (url: URL) => boolean
 		}> = []
 
+		let onResponse: (response: unknown) => void = () => undefined
+
 		return {
+			/** The API's answer to a write, naming the run back or not. */
+			answer: (runId?: string) =>
+				onResponse(
+					responseOf('POST', 'https://api.dev.acme.com/api/v1/x', runId),
+				),
 			context: {
+				on: (_event: string, listener: (response: unknown) => void) => {
+					onResponse = listener
+				},
 				route: async (
 					matches: (url: URL) => boolean,
 					handler: (route: unknown) => Promise<void>,
@@ -839,6 +832,7 @@ describe('the fixtures of a stage test', () => {
 					fallback: vi.fn(async () => undefined),
 					request: () => ({
 						headers: () => ({}),
+						isNavigationRequest: () => false,
 						method: () => method,
 						url: () => url,
 					}),
@@ -928,7 +922,6 @@ describe('the fixtures of a stage test', () => {
 			{
 				clientIp: '2001:db8::1',
 				context,
-				productionWriteRoutes: [],
 				run,
 				stage: readStageTarget(ENVIRONMENT),
 			},
@@ -950,32 +943,25 @@ describe('the fixtures of a stage test', () => {
 		)
 	})
 
-	it('context fails the test that wrote outside the production edge', async () => {
-		const { context, request } = browserContext()
+	it('context fails the test whose write reached the API outside the run', async () => {
+		const browse = (runId?: string) => {
+			const { answer, context } = browserContext()
 
-		await expect(
-			withFixture(
+			return withFixture(
 				'context',
 				{
-					clientIp: '2001:db8::1',
 					context,
-					productionWriteRoutes: [],
 					run,
-					stage: readStageTarget({
-						...ENVIRONMENT,
-						STAGE: 'prd',
-					}),
+					stage: readStageTarget(ENVIRONMENT),
 				},
-				async () => {
-					const route = await request(
-						'DELETE',
-						'https://api.dev.acme.com/api/v1/console/roles/1',
-					)
+				async () => answer(runId),
+			)
+		}
 
-					expect(route.abort).toHaveBeenCalledWith('blockedbyclient')
-				},
-			),
-		).rejects.toBeInstanceOf(ProductionEdgeRefusal)
+		await expect(browse(run.runId)).resolves.not.toThrow()
+		await expect(browse()).rejects.toThrow(
+			'POST /api/v1/x reached the API outside the run',
+		)
 	})
 
 	it('runIf is the test when the condition holds, a skipped one otherwise', () => {

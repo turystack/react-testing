@@ -2,10 +2,9 @@ import { randomBytes } from 'node:crypto'
 import { basename } from 'node:path'
 
 import { test as base } from '@playwright/test'
+import { readStageTarget, TestAudienceClient } from '@turystack/testing-client'
 
 import { RUN_ID_VARIABLE } from './global-setup.js'
-import { assertWithinProductionEdge } from './production-edge.js'
-import { readStageTarget, TestAudienceClient } from '@turystack/testing-client'
 
 /**
  * The label of a file's tenant: the file's name, as the API's suite labels
@@ -49,57 +48,84 @@ export function testClientIp() {
  * What every request the page sends to the API goes through
  * (`context.route`, for the API's origin only — never a site's):
  *
- * - in `prd`, the production edge: a write outside `productionWriteRoutes`
- *   is stopped before it leaves (`ProductionEdgeRefusal`, kept in
- *   `refusals` so the test fails with it);
- * - everywhere, the run: `x-test-run-id` and the stage's key in
- *   `x-api-key` are added, so what the page creates through the product is
- *   the run's (`is_test`) and what it emails is marked; with a `clientIp`,
- *   `x-test-client-ip` too, the address the API counts this test's
- *   requests under. A site never sees them, so the key never reaches a
- *   page's own origin.
+ * - the run: `x-test-run-id` and the stage's key in `x-api-key`, so what the
+ *   page writes through the product is the run's (`is_test`), apart from the
+ *   real data on every stage, `prd` included, and what it emails is marked;
+ * - with a `clientIp`, `x-test-client-ip` too, the address the API counts
+ *   this test's requests under.
+ *
+ * A site never sees them, nor does whoever the API redirects the page to (a
+ * social sign-in's provider): a navigation is sent with no redirect followed,
+ * and the browser follows it on its own, without the headers.
  *
  * Playwright's `extraHTTPHeaders` would send them to every origin, the
  * sites and any third party included; this sends them to the API alone.
  */
-export function apiRequestHandler({
-	clientIp,
-	productionWriteRoutes,
-	refusals,
-	run,
-	stage,
-}) {
+export function apiRequestHandler({ clientIp, run, stage }) {
 	return async (route) => {
 		const request = route.request()
+		const headers = {
+			...request.headers(),
+			[TEST_API_KEY_HEADER]: stage.apiKey,
+			[TEST_RUN_HEADER]: run.runId,
+			...(clientIp
+				? {
+						[TEST_CLIENT_IP_HEADER]: clientIp,
+					}
+				: {}),
+		}
 
-		try {
-			assertWithinProductionEdge(
-				stage,
-				{
-					method: request.method(),
-					path: request.url(),
-				},
-				productionWriteRoutes,
-			)
-		} catch (refusal) {
-			refusals.push(refusal)
-			await route.abort('blockedbyclient')
+		if (request.isNavigationRequest()) {
+			await route.fulfill({
+				response: await route.fetch({
+					headers,
+					maxRedirects: 0,
+				}),
+			})
 
 			return
 		}
 
 		await route.fallback({
-			headers: {
-				...request.headers(),
-				[TEST_API_KEY_HEADER]: stage.apiKey,
-				[TEST_RUN_HEADER]: run.runId,
-				...(clientIp
-					? {
-							[TEST_CLIENT_IP_HEADER]: clientIp,
-						}
-					: {}),
-			},
+			headers,
 		})
+	}
+}
+
+/** The methods that never change anything. */
+const READS = new Set([
+	'GET',
+	'HEAD',
+	'OPTIONS',
+])
+
+/**
+ * Collects in `escaped` each write a page made to the API that the API did not
+ * answer as the run's (it names the run back in `x-test-run-id`): one a test's
+ * own `page.route` continued, or one another site redirected there. What it
+ * wrote is a real row, so the test fails — on the local target first, before a
+ * stage ever sees it. An answer the test mocked reached no API and is left out.
+ */
+export function escapedWriteListener({ escaped, run, stage }) {
+	const isApi = isApiRequest(stage)
+
+	return (response) => {
+		const url = new URL(response.url())
+		const method = response.request().method()
+
+		if (
+			!isApi(url) ||
+			READS.has(method) ||
+			response.headers()[TEST_RUN_HEADER] === run.runId
+		) {
+			return
+		}
+
+		escaped.push(
+			response.serverAddr().then((address) => {
+				return address === null ? undefined : `${method} ${url.pathname}`
+			}),
+		)
 	}
 }
 
@@ -119,9 +145,8 @@ export function isApiRequest(stage) {
  * execution's run, opened by the global setup), `tenant` (the file's own
  * organization and owner, made through the test audience once per file —
  * nothing is shared between files), and on every page the API's requests
- * through `apiRequestHandler`: the run named on each one, and in `prd` a
- * write outside `productionWriteRoutes` stopped before it leaves, failing
- * the test with `ProductionEdgeRefusal`.
+ * through `apiRequestHandler`: the run named on each one. A write that
+ * reached the API without it fails the test.
  */
 export const test = base.extend({
 	app: [
@@ -135,18 +160,22 @@ export const test = base.extend({
 	clientIp: async ({}, use) => {
 		await use(testClientIp())
 	},
-	context: async (
-		{ clientIp, context, productionWriteRoutes, run, stage },
-		use,
-	) => {
-		const refusals = []
-
+	context: async ({ clientIp, context, run, stage }, use) => {
 		await context.route(
 			isApiRequest(stage),
 			apiRequestHandler({
 				clientIp,
-				productionWriteRoutes,
-				refusals,
+				run,
+				stage,
+			}),
+		)
+
+		const escaped = []
+
+		context.on(
+			'response',
+			escapedWriteListener({
+				escaped,
 				run,
 				stage,
 			}),
@@ -154,17 +183,14 @@ export const test = base.extend({
 
 		await use(context)
 
-		if (refusals.length > 0) {
-			throw refusals[0]
+		const writes = (await Promise.all(escaped)).filter(Boolean)
+
+		if (writes.length > 0) {
+			throw new Error(
+				`${writes.join(', ')} reached the API outside the run, so what it wrote is not a test's: let the request through with route.fallback(), never route.continue()`,
+			)
 		}
 	},
-	productionWriteRoutes: [
-		[],
-		{
-			option: true,
-			scope: 'worker',
-		},
-	],
 	run: [
 		async ({ stage }, use) => {
 			const runId = process.env[RUN_ID_VARIABLE]
@@ -213,8 +239,8 @@ export const test = base.extend({
 
 /**
  * `test` when the condition holds, a skipped test otherwise — Vitest's
- * `it.runIf`, as the API's suite writes it: a case that writes outside the
- * production edge is `runIf(outsideProduction())('…', async () => { … })`.
+ * `it.runIf`, as the API's suite writes it: a case whose effect no test mark
+ * holds, a card charged, is `runIf(outsideProduction())('…', async () => { … })`.
  */
 export function runIf(condition) {
 	return condition ? test : test.skip

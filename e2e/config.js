@@ -5,9 +5,14 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 
+import {
+	originVariable,
+	readStageTarget,
+	siteOrigin,
+} from '@turystack/testing-client'
+
 import { E2E_RESULTS_DIRECTORY } from './flaky-test-reporter.js'
 import { LOCAL_TARGET_VARIABLE, readLocalTarget } from './local-target.js'
-import { originVariable, readStageTarget, siteOrigin } from '@turystack/testing-client'
 
 /** Where a run's target is kept: every worker inherits it. */
 export const E2E_TARGET_VARIABLE = 'E2E_TARGET'
@@ -355,10 +360,9 @@ export function playwrightE2eConfig(options) {
 			browserName: 'chromium',
 			channel: continuous ? undefined : 'chrome',
 			locale: options.locale,
-			productionWriteRoutes: [
-				...options.productionWriteRoutes,
-			],
 			screenshot: 'only-on-failure',
+			// A service worker's requests would leave without naming the run.
+			serviceWorkers: 'block',
 			trace: 'retain-on-failure',
 			// Playwright records video with its own ffmpeg, which the workflow's
 			// browser install brings and a machine on the system Chrome lacks;

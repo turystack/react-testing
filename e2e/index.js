@@ -1,4 +1,6 @@
 export { expect } from '@playwright/test'
+export * from '@turystack/testing-client'
+
 export {
 	apiRequestHandler,
 	isApiRequest,
@@ -11,5 +13,3 @@ export {
 	testClientIp,
 } from './fixtures.js'
 export { signInOperator } from './operators.js'
-export * from './production-edge.js'
-export * from '@turystack/testing-client'

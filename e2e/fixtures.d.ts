@@ -3,11 +3,15 @@ import type {
 	PlaywrightTestOptions,
 	PlaywrightWorkerArgs,
 	PlaywrightWorkerOptions,
+	Response,
 	Route,
 	TestType,
 } from '@playwright/test'
-
-import type { StageTarget, TestRunClient, TestTenant } from '@turystack/testing-client'
+import type {
+	StageTarget,
+	TestRunClient,
+	TestTenant,
+} from '@turystack/testing-client'
 
 /** The header the run is named in on every request the page sends to the API. */
 export declare const TEST_RUN_HEADER: 'x-test-run-id'
@@ -23,13 +27,10 @@ export declare function testClientIp(): string
 
 /**
  * What every request the page sends to the API goes through: the run's two
- * headers added (only toward the API's origin), and in `prd` a write outside
- * `productionWriteRoutes` stopped, its refusal kept in `refusals`.
+ * headers added, only toward the API's origin.
  */
 export declare function apiRequestHandler(options: {
 	clientIp?: string
-	productionWriteRoutes: readonly string[]
-	refusals: Error[]
 	run: Pick<TestRunClient, 'runId'>
 	stage: StageTarget
 }): (route: Route) => Promise<void>
@@ -50,16 +51,24 @@ export type StageTestFixtures = {
 export type StageWorkerFixtures = {
 	/** The app whose site the browser opens: its folder under `apps/`. */
 	app: string
-	/** `METHOD /path/{param}`: the only writes the browser may send in `prd`. */
-	productionWriteRoutes: string[]
 	/** The execution's run, opened by the global setup and cleaned at its end. */
 	run: TestRunClient
 	stage: StageTarget
 }
 
 /**
- * Playwright's `test` with the stage, the run, the file's tenant and the
- * production edge on every page.
+ * Collects each write a page made to the API that the API did not answer as
+ * the run's; an answer the test mocked is `undefined`.
+ */
+export declare function escapedWriteListener(options: {
+	escaped: Promise<string | undefined>[]
+	run: Pick<TestRunClient, 'runId'>
+	stage: StageTarget
+}): (response: Response) => void
+
+/**
+ * Playwright's `test` with the stage, the run, the file's tenant, and the run
+ * named on every request a page sends to the API.
  */
 export declare const test: TestType<
 	PlaywrightTestArgs & PlaywrightTestOptions & StageTestFixtures,

@@ -41,6 +41,27 @@ export async function readSiteConfig(target, app) {
 }
 
 /**
+ * The other sites a test may go through — the sign-in app — call the same API:
+ * the run is named to that one alone. A site that is not up, or with no
+ * `/config.json`, calls none.
+ */
+async function assertSameApi(target, names) {
+	for (const name of names) {
+		const origin = process.env[originVariable(name)].replace(/\/+$/u, '')
+		const config = await fetch(`${origin}/${SITE_CONFIG_FILE}`)
+			.then((response) => (response.ok ? response.json() : {}))
+			.catch(() => ({}))
+		const apiBaseUrl = String(config.apiBaseUrl ?? '').replace(/\/+$/u, '')
+
+		if (apiBaseUrl !== '' && apiBaseUrl !== target.apiUrl) {
+			throw new Error(
+				`the ${name} site at ${origin} calls ${apiBaseUrl}, and the suite names its run to ${target.apiUrl} alone: what a test does there would be real data`,
+			)
+		}
+	}
+}
+
+/**
  * The global setup of a web suite: the site checked, then one run opened
  * before any test (`POST /test/runs`) and its id handed to every worker.
  * The teardown removes everything the run created, failures included; a run
@@ -59,7 +80,18 @@ export default async function setup(config) {
 		}
 	}
 
-	const run = await new TestAudienceClient(target).openRun()
+	await assertSameApi(target, Object.keys(site.origins ?? {}))
+
+	const audience = new TestAudienceClient(target)
+	const run = await audience.openRun()
+
+	try {
+		await audience.assertRunIsSeen(run.runId)
+	} catch (error) {
+		await run.cleanup()
+
+		throw error
+	}
 
 	process.env[RUN_ID_VARIABLE] = run.runId
 	console.info(

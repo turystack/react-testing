@@ -22,6 +22,9 @@ let received: string[]
 let ledgerRemoved: boolean
 let site: Record<string, unknown>
 let siteStatus: number
+let auth: string
+let authSite: Record<string, unknown>
+let seenRun: string
 
 async function listen(
 	answer: (
@@ -36,6 +39,7 @@ async function listen(
 		const [status, body] = answer(request.method ?? '', request.url ?? '')
 		response.writeHead(status, {
 			'content-type': 'application/json',
+			'x-test-run-id': seenRun,
 		})
 		response.end(JSON.stringify(body))
 	})
@@ -53,6 +57,7 @@ beforeEach(async () => {
 	received = []
 	ledgerRemoved = true
 	siteStatus = 200
+	seenRun = RUN
 	const api = await listen((method, path) => {
 		received.push(`${method} ${path}`)
 
@@ -73,10 +78,17 @@ beforeEach(async () => {
 					},
 				]
 	})
+	authSite = {
+		apiBaseUrl: api,
+	}
+	auth = await listen(() => [
+		200,
+		authSite,
+	])
 	site = {
 		apiBaseUrl: `${api}/`,
 		origins: {
-			auth: 'https://auth.dev.acme.com',
+			auth,
 			console: 'https://elsewhere.acme.com',
 		},
 		stage: 'dev',
@@ -111,13 +123,14 @@ describe('the run of a web suite', () => {
 
 		expect(process.env[RUN_ID_VARIABLE]).toBe(RUN)
 		// the site names the others; the address given by hand is kept
-		expect(process.env.AUTH_APP_URL).toBe('https://auth.dev.acme.com')
+		expect(process.env.AUTH_APP_URL).toBe(auth)
 		expect(process.env.CONSOLE_ORIGIN).toBe(own)
 
 		await teardown()
 
 		expect(received).toEqual([
 			'POST /api/v1/test/runs',
+			'POST /api/v1/test-run-probe',
 			`DELETE /api/v1/test/runs/${RUN}`,
 		])
 	})
@@ -129,6 +142,24 @@ describe('the run of a web suite', () => {
 
 		expect(process.env[RUN_ID_VARIABLE]).toBe(RUN)
 		expect(process.env.AUTH_APP_URL).toBeUndefined()
+	})
+
+	it('is not opened when another site calls another API', async () => {
+		authSite.apiBaseUrl = 'https://api.other.com'
+
+		await expect(setup(PROJECT as never)).rejects.toThrow(
+			`the auth site at ${auth} calls https://api.other.com`,
+		)
+		expect(received).toEqual([])
+	})
+
+	it('is removed at once when the product routes do not see it', async () => {
+		seenRun = 'none'
+
+		await expect(setup(PROJECT as never)).rejects.toThrow(
+			'does not see the run a request names',
+		)
+		expect(received.at(-1)).toBe(`DELETE /api/v1/test/runs/${RUN}`)
 	})
 
 	it('is not opened when the site is not served', async () => {

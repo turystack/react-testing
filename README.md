@@ -35,7 +35,7 @@ pnpm add -D @turystack/react-testing
 | Entry | What it gives |
 |---|---|
 | `@turystack/react-testing` | `configureTestHarness`, `renderWithProviders`, `renderHookWithProviders`, `apiFailure`, `networkFailure` |
-| `@turystack/react-testing/e2e` | Playwright's `test` with the run, tenant and stage fixtures, the production edge, `signInOperator` |
+| `@turystack/react-testing/e2e` | Playwright's `test` with the run, tenant and stage fixtures, `signInOperator` |
 | `@turystack/react-testing/e2e/config` | `playwrightE2eConfig` |
 
 ## Test harness
@@ -63,8 +63,6 @@ A web app's E2E suite, in Playwright, with the run, tenant and cleanup of the AP
 // playwright.config.ts
 import { playwrightE2eConfig } from '@turystack/react-testing/e2e/config'
 
-import { PRODUCTION_WRITE_ROUTES } from '@acme/oauth-clients/e2e'
-
 export default playwrightE2eConfig({
   app: 'console',                 // the site the browser opens: CONSOLE_ORIGIN (AUTH_APP_URL for auth)
   environmentFiles: ['../../.env'],
@@ -73,7 +71,6 @@ export default playwrightE2eConfig({
     api: { folder: '../api', script: 'e2e:serve' },   // the API's own local target
     sites: { auth: '../auth', console: '.' },          // each built dist/, behind vite preview
   },
-  productionWriteRoutes: PRODUCTION_WRITE_ROUTES,
   root: import.meta.url,
 })
 ```
@@ -100,7 +97,7 @@ test('saves a new name', async ({ page, tenant }) => { /* … */ })
 - **One run per execution:** the global setup opens it, the teardown removes everything it created, failures included. `tenant` is the file's own organization and owner, made once per file and labelled by the file's path under `e2e/` (`tenantLabelOf`), so `e2e/index.e2e.test.ts` and `e2e/people/index.e2e.test.ts` never share one.
 - **The run on every API request:** every request the page sends to the API's origin carries `x-test-run-id` and the stage's key in `x-api-key` (`apiRequestHandler`, routed for the API's origin only — never a site's, never a third party's), so what the page creates through the product is the run's (`is_test`) and what it emails is marked. A stage's CORS must let a browser send both headers and its edge (CloudFront) must forward them.
 - **Platform operators, on every target:** `signInOperator(page, { run, label?, keys? })` waits for the sign-in app's `transaction_id`, has the test audience hand the run an operator who completes it (`run.createOperator(label, { keys?, transactionId })`, `POST /test/runs/{run_id}/operators`), and follows `redirect_to` back to the app. With `keys`, the operator holds those and no other — a run-scoped platform role, each key of the platform audience — so a screen can be proven to refuse who lacks a key; the same label with other keys answers `409 testing.operator_keys_conflict`, so use another label. The same files run on every target: there is no local-only list.
-- **The production edge:** in `prd` every write the browser sends to the API outside `productionWriteRoutes` is stopped before it leaves and fails the test (`ProductionEdgeRefusal`); a case that writes is `runIf(outsideProduction())('…', …)`, as the API's `it.runIf`.
+- **In `prd` too:** the suite writes there as on any stage, because every request names the run and the database keeps a test's rows apart from the real ones. A write that reached the API without naming it fails the test: a `page.route` of the test lets a request through with `route.fallback()`, never `route.continue()`. Playwright's own `request`, a `browser.newContext()` and a WebSocket are outside the run: they only read. A case whose effect no mark holds — a card charged — is `runIf(outsideProduction())('…', …)`, as the API's `it.runIf`.
 - **The browser:** the installed Google Chrome locally (`channel: 'chrome'`); in a workflow (`CI`), Playwright's own Chromium, which the job installs with `pnpm exec playwright install --with-deps chromium`.
 - **The report:** `e2e-results/junit.xml`, `e2e-results/report/` (HTML), `e2e-results/flaky.json`, and in `e2e-results/artifacts/` the trace and screenshot of every failure — and its video in a workflow, where the browser install brings Playwright's ffmpeg.
 
