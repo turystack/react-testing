@@ -1,4 +1,5 @@
 import type {
+	Page,
 	PlaywrightTestArgs,
 	PlaywrightTestOptions,
 	PlaywrightWorkerArgs,
@@ -44,6 +45,11 @@ export declare function isApiRequest(
 export type StageTestFixtures = {
 	/** The test's own client address, sent to the API in `x-test-client-ip`. */
 	clientIp: string
+	/**
+	 * A page of another session, on a browser context of its own inside the run:
+	 * the same person on a second device. Closed at the end of the test.
+	 */
+	newPage: () => Promise<Page>
 	/** The file's own tenant, made through the test audience once per file. */
 	tenant: TestTenant
 }

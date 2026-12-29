@@ -141,12 +141,50 @@ export function isApiRequest(stage) {
 }
 
 /**
+ * Puts a browser context inside the run: every request its pages send to the
+ * API names it. The function it answers is called at the end, and fails the
+ * test whose write reached the API without the run.
+ */
+async function joinRun(context, { clientIp, run, stage }) {
+	const escaped = []
+
+	await context.route(
+		isApiRequest(stage),
+		apiRequestHandler({
+			clientIp,
+			run,
+			stage,
+		}),
+	)
+	context.on(
+		'response',
+		escapedWriteListener({
+			escaped,
+			run,
+			stage,
+		}),
+	)
+
+	return async () => {
+		const writes = (await Promise.all(escaped)).filter(Boolean)
+
+		if (writes.length > 0) {
+			throw new Error(
+				`${writes.join(', ')} reached the API outside the run, so what it wrote is not a test's: let the request through with route.fallback(), never route.continue()`,
+			)
+		}
+	}
+}
+
+/**
  * Playwright's `test` with the stage: `stage` (the target), `run` (the
  * execution's run, opened by the global setup), `tenant` (the file's own
  * organization and owner, made through the test audience once per file —
  * nothing is shared between files), and on every page the API's requests
  * through `apiRequestHandler`: the run named on each one. A write that
- * reached the API without it fails the test.
+ * reached the API without it fails the test. `newPage()` opens a page of
+ * another session — the same person on a second device — inside the run too;
+ * `browser.newPage()` is outside it, where the run's data does not exist.
  */
 export const test = base.extend({
 	app: [
@@ -161,34 +199,36 @@ export const test = base.extend({
 		await use(testClientIp())
 	},
 	context: async ({ clientIp, context, run, stage }, use) => {
-		await context.route(
-			isApiRequest(stage),
-			apiRequestHandler({
-				clientIp,
-				run,
-				stage,
-			}),
-		)
-
-		const escaped = []
-
-		context.on(
-			'response',
-			escapedWriteListener({
-				escaped,
-				run,
-				stage,
-			}),
-		)
+		const leave = await joinRun(context, {
+			clientIp,
+			run,
+			stage,
+		})
 
 		await use(context)
+		await leave()
+	},
+	newPage: async ({ browser, clientIp, run, stage }, use) => {
+		const sessions = []
 
-		const writes = (await Promise.all(escaped)).filter(Boolean)
+		await use(async () => {
+			const session = await browser.newContext()
 
-		if (writes.length > 0) {
-			throw new Error(
-				`${writes.join(', ')} reached the API outside the run, so what it wrote is not a test's: let the request through with route.fallback(), never route.continue()`,
-			)
+			sessions.push({
+				leave: await joinRun(session, {
+					clientIp,
+					run,
+					stage,
+				}),
+				session,
+			})
+
+			return session.newPage()
+		})
+
+		for (const { leave, session } of sessions) {
+			await session.close()
+			await leave()
 		}
 	},
 	run: [

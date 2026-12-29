@@ -943,6 +943,87 @@ describe('the fixtures of a stage test', () => {
 		)
 	})
 
+	it('newPage opens each page on a session of its own, inside the run, and closes them', async () => {
+		const first = browserContext()
+		const second = browserContext()
+		const opened = [
+			first,
+			second,
+		].map(({ context }, index) =>
+			Object.assign(context, {
+				close: vi.fn(async () => undefined),
+				newPage: vi.fn(async () => `page-${index}`),
+			}),
+		)
+		const waiting = [
+			...opened,
+		]
+
+		await withFixture(
+			'newPage',
+			{
+				browser: {
+					newContext: async () => waiting.shift(),
+				},
+				run,
+				stage: readStageTarget(ENVIRONMENT),
+			},
+			async (newPage) => {
+				const open = newPage as () => Promise<unknown>
+
+				expect(await open()).toBe('page-0')
+				expect(await open()).toBe('page-1')
+
+				for (const { request } of [
+					first,
+					second,
+				]) {
+					const toApi = await request(
+						'GET',
+						'https://api.dev.acme.com/api/v1/console/profile',
+					)
+
+					expect(toApi.fallback).toHaveBeenCalledWith({
+						headers: expect.objectContaining({
+							'x-test-run-id': run.runId,
+						}),
+					})
+				}
+
+				expect(opened[0]?.close).not.toHaveBeenCalled()
+			},
+		)
+
+		for (const session of opened) {
+			expect(session.close).toHaveBeenCalledTimes(1)
+		}
+	})
+
+	it('newPage fails the test whose write left the run in the second session', async () => {
+		const { answer, context } = browserContext()
+
+		await expect(
+			withFixture(
+				'newPage',
+				{
+					browser: {
+						newContext: async () =>
+							Object.assign(context, {
+								close: async () => undefined,
+								newPage: async () => 'page',
+							}),
+					},
+					run,
+					stage: readStageTarget(ENVIRONMENT),
+				},
+				async (newPage) => {
+					await (newPage as () => Promise<unknown>)()
+					answer()
+				},
+			),
+		).rejects.toThrow('reached the API outside the run')
+	})
+
 	it('context fails the test whose write reached the API outside the run', async () => {
 		const browse = (runId?: string) => {
 			const { answer, context } = browserContext()
