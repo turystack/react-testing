@@ -153,6 +153,16 @@ describe('the run of a web suite', () => {
 		expect(received).toEqual([])
 	})
 
+	it('is opened when another site is not up: no test goes through it', async () => {
+		site.origins = {
+			auth: 'http://127.0.0.1:1',
+		}
+
+		await setup(PROJECT as never)
+
+		expect(process.env[RUN_ID_VARIABLE]).toBe(RUN)
+	})
+
 	it('is removed at once when the product routes do not see it', async () => {
 		seenRun = 'none'
 
