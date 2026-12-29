@@ -23,7 +23,14 @@ export const E2E_TEST_FILES = /\.e2e\.test\.ts$/u
 export const SMOKE_TAG = '@smoke'
 
 /**
- * The three projects of one suite. A case that fails is retried this many
+ * What the smoke of either target runs. Playwright matches the titles and the
+ * tags joined by spaces, so the tag stands between two spaces or an end: \b
+ * would take `@smoke-later`.
+ */
+const SMOKE_CASES = /(?:^|\s)@smoke(?=\s|$)/u
+
+/**
+ * The four projects of one suite. A case that fails is retried this many
  * times: never on the local target nor in the smoke — a test that needs a
  * second try is a bug, not noise — and once in the full suite, where what
  * passed only then is reported as flaky.
@@ -33,14 +40,17 @@ export const E2E_PROJECTS = {
 		retries: 0,
 		target: 'local',
 	},
+	'local-smoke': {
+		grep: SMOKE_CASES,
+		retries: 0,
+		target: 'local',
+	},
 	'stage-full': {
 		retries: 1,
 		target: 'stage',
 	},
 	'stage-smoke': {
-		// Playwright matches the titles and the tags joined by spaces, so the
-		// tag stands between two spaces or an end: \b would take `@smoke-later`.
-		grep: /(?:^|\s)@smoke(?=\s|$)/u,
+		grep: SMOKE_CASES,
 		retries: 0,
 		target: 'stage',
 	},
@@ -100,7 +110,7 @@ export function targetOf(commandLine, environment) {
 
 	if (projects.length === 0 || unknown.length > 0) {
 		throw new Error(
-			`${unknown.length > 0 ? `no project ${unknown.join(', ')}` : 'no project chosen'}: run one of --project=local (pnpm test:e2e), --project=stage-smoke (pnpm test:smoke) or --project=stage-full (pnpm test:e2e:full)`,
+			`${unknown.length > 0 ? `no project ${unknown.join(', ')}` : 'no project chosen'}: run one of --project=local (pnpm test:e2e), --project=local-smoke (pnpm test:e2e:smoke), --project=stage-smoke (pnpm test:smoke) or --project=stage-full (pnpm test:e2e:full)`,
 		)
 	}
 
@@ -239,11 +249,13 @@ function localServers(root, localTarget, target) {
 
 /**
  * The Playwright config of a web app's E2E suite: one suite, two targets,
- * three projects.
+ * four projects.
  *
- * - `local` (`pnpm test:e2e`, every pull request): every case, against the
+ * - `local` (`pnpm test:e2e`, every night): every case, against the
  *   API's local target and the sites' built `dist/` previewed — started here,
  *   on free ports, around the run;
+ * - `local-smoke` (`pnpm test:e2e:smoke`, every pull request): the cases
+ *   tagged `@smoke`, on that same target;
  * - `stage-smoke` (`pnpm test:smoke`, after every deploy): the cases tagged
  *   `@smoke`, against the stage of `API_URL`;
  * - `stage-full` (`pnpm test:e2e:full`, every night): every case, against

@@ -88,11 +88,12 @@ test('saves a new name', async ({ page, tenant }) => { /* … */ })
 
 | Project | Script | Target | Cases | Retry |
 |---|---|---|---|---|
-| `local` | `test:e2e` | the API's local target and the built sites, started here | every case | 0 |
+| `local` | `test:e2e` | the API's local target and the built sites, started here | every case — every night | 0 |
+| `local-smoke` | `test:e2e:smoke` | the same | the cases tagged `@smoke` — every pull request | 0 |
 | `stage-smoke` | `test:smoke` | the stage of `API_URL` | the cases tagged `@smoke` | 0 |
 | `stage-full` | `test:e2e:full` | the stage of `API_URL` | every case | 1 — what passed only on the retry goes to `e2e-results/flaky.json` |
 
-- **One target per run:** the projects asked for decide it (`--project local` or a `stage-*`); a run with both, or none, fails before anything starts.
+- **One target per run:** the projects asked for decide it (`--project` `local` or `local-smoke`, or a `stage-*`); a run with both, or none, fails before anything starts.
 - **The local target:** free ports, picked once; Playwright's `webServer` starts `pnpm run <script> --port …` in the API's folder (its disposable database migrated and seeded, as its own `test:e2e`) and `vite preview` of each site's built `dist/` — build the sites first — with `API_URL`, `TEST_API_KEY` (minted for the run), `STAGE=dev` and every site's address set for both, and stops them when the run ends.
 - **A stage:** `API_URL`, `TEST_API_KEY`, `STAGE` and each site's `<APP>_ORIGIN` / `AUTH_APP_URL`, from the shell, then the `environmentFiles`.
 - **The site checked first:** the global setup reads the app's `/config.json`, refuses a site that calls another API or sits in another stage, and takes the other sites' addresses from its `origins`.

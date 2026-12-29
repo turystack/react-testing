@@ -12,7 +12,11 @@ export declare const SMOKE_TAG: '@smoke'
 /** `local` starts the API and previews the sites; `stage` reaches them as deployed. */
 export type E2eTarget = 'local' | 'stage'
 
-export type E2eProjectName = 'local' | 'stage-full' | 'stage-smoke'
+export type E2eProjectName =
+	| 'local'
+	| 'local-smoke'
+	| 'stage-full'
+	| 'stage-smoke'
 
 /** Each project's target, retries and, for the smoke, the tag it runs. */
 export declare const E2E_PROJECTS: Record<
@@ -77,7 +81,7 @@ export declare function targetOf(
 
 /**
  * The Playwright config of a web app's E2E suite: one suite, two targets,
- * projects `local`, `stage-smoke` and `stage-full`, one run per execution,
+ * projects `local`, `local-smoke`, `stage-smoke` and `stage-full`, one run per execution,
  * the report in `e2e-results/`.
  */
 export declare function playwrightE2eConfig(

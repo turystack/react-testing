@@ -277,6 +277,26 @@ describe('targetOf', () => {
 		).toBe('stage')
 	})
 
+	it('runs the smoke on the local target too, alone or beside every case', () => {
+		expect(
+			targetOf(
+				[
+					'--project=local-smoke',
+				],
+				{},
+			),
+		).toBe('local')
+		expect(() =>
+			targetOf(
+				[
+					'--project=local-smoke',
+					'--project=stage-smoke',
+				],
+				{},
+			),
+		).toThrow('local-smoke, stage-smoke are on two targets')
+	})
+
 	it('keeps the target the runner decided, for its workers', () => {
 		expect(
 			targetOf([], {
@@ -316,7 +336,7 @@ describe('targetOf', () => {
 })
 
 describe('playwrightE2eConfig', () => {
-	it('has one suite in three projects: every case locally, the @smoke cases and every case on a stage', () => {
+	it('has one suite in four projects: the @smoke cases and every case, locally and on a stage', () => {
 		const config = onStage([
 			'--project=stage-smoke',
 		])
@@ -324,6 +344,12 @@ describe('playwrightE2eConfig', () => {
 		expect(config.projects).toEqual([
 			{
 				name: 'local',
+				retries: 0,
+				testMatch: E2E_TEST_FILES,
+			},
+			{
+				grep: E2E_PROJECTS['stage-smoke'].grep,
+				name: 'local-smoke',
 				retries: 0,
 				testMatch: E2E_TEST_FILES,
 			},
