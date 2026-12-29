@@ -3,7 +3,7 @@
 	"name": "@turystack/react-testing",
 	"description": "Test harness for turystack web apps: screens in Vitest under the app's providers, and the E2E suite in Playwright against the test audience of @turystack/nestjs-testing, on the local target and on a stage.",
 	"private": false,
-	"version": "2.0.0",
+	"version": "2.1.0",
 	"packageManager": "pnpm@10.12.3",
 	"type": "module",
 	"sideEffects": false,
